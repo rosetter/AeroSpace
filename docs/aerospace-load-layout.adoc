@@ -1,0 +1,46 @@
+= aerospace-load-layout(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-load-layout
+// tag::purpose[]
+:manpurpose: Restore a window layout previously saved with save-layout
+// end::purpose[]
+
+// =========================================================== Synopsis
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace load-layout [-h|--help] [--workspace <workspace>] [--file <path>]
+
+// end::synopsis[]
+
+// =========================================================== Description
+== Description
+
+// tag::body[]
+{manpurpose}
+
+Windows are matched by CGWindowID first. Windows whose id no longer exists (the app was relaunched,
+or the machine rebooted) are matched by bundle id and title (exact, then substring, then
+case-insensitive). Saved windows that can't be matched are skipped; run load-layout again after the
+apps finish reopening their windows.
+
+If --workspace is omitted, all workspaces in the file are restored, including which workspace is
+visible on each monitor and the focused workspace. With --workspace, only that workspace's tree is
+restored and focus is left alone.
+If --file is omitted, the layout is read from
+'~/Library/Application Support/AeroSpace/saved-layout.json'.
+Relative paths are resolved against the home directory.
+
+// =========================================================== Options
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+
+--workspace <workspace>:: Restore only the specified workspace from the file
+
+--file <path>:: File to read the layout from
+
+// end::body[]
+
+// =========================================================== Footer
+include::util/man-footer.adoc[]

@@ -1,0 +1,43 @@
+= aerospace-save-layout(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-save-layout
+// tag::purpose[]
+:manpurpose: Serialize the window layout to a file
+// end::purpose[]
+
+// =========================================================== Synopsis
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace save-layout [-h|--help] [--workspace <workspace>] [--file <path>]
+
+// end::synopsis[]
+
+// =========================================================== Description
+== Description
+
+// tag::body[]
+{manpurpose}
+
+Saves the full tiling tree (nested containers, layout, orientation, pane weights), floating windows,
+and each window's identity (bundle id + title) so the layout can later be restored with
+aerospace-load-layout(1) — even after the windows were closed and reopened.
+
+If --workspace is omitted, all workspaces are saved.
+If --file is omitted, the layout is written to
+'~/Library/Application Support/AeroSpace/saved-layout.json'.
+Relative paths are resolved against the home directory.
+
+// =========================================================== Options
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+
+--workspace <workspace>:: Save only the specified workspace
+
+--file <path>:: File to write the layout to
+
+// end::body[]
+
+// =========================================================== Footer
+include::util/man-footer.adoc[]
