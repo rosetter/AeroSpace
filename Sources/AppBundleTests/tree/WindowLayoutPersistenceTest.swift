@@ -57,6 +57,53 @@ final class WindowLayoutPersistenceTest: XCTestCase {
         assertEquals(ws1.rootTilingContainer.layoutDescription, ws1Layout) // exact split restored
     }
 
+    func testSecondChanceMatchesByBundleAndTitle() {
+        let ws1 = Workspace.get(byName: "1")
+        ws1.rootTilingContainer.apply {
+            TestWindow.new(id: 1, parent: $0)
+            TestWindow.new(id: 2, parent: $0)
+        }
+        let ws2 = Workspace.get(byName: "2")
+        ws2.rootTilingContainer.apply { TestWindow.new(id: 3, parent: $0) }
+        let snapshot = captureFrozenWorld(titles: [1: "Alpha", 2: "Beta", 3: "Gamma"])
+
+        // The app "relaunched": all three windows reopened with new CGWindowIDs, collapsed onto ws 1.
+        Window.get(byId: 1)!.unbindFromParent()
+        Window.get(byId: 2)!.unbindFromParent()
+        Window.get(byId: 3)!.unbindFromParent()
+        ws1.rootTilingContainer.apply {
+            TestWindow.new(id: 11, parent: $0)
+            TestWindow.new(id: 12, parent: $0)
+            TestWindow.new(id: 13, parent: $0)
+        }
+
+        let liveTitles: [UInt32: String] = [11: "hi - Beta - bye", 12: "gamma", 13: "Alpha"]
+        assertEquals(restoreFrozenWorld(snapshot, focusedWorkspace: nil, liveTitles: liveTitles), true)
+
+        assertEquals(Window.get(byId: 13)?.nodeWorkspace?.name, "1") // exact title match
+        assertEquals(Window.get(byId: 11)?.nodeWorkspace?.name, "1") // substring match
+        assertEquals(Window.get(byId: 12)?.nodeWorkspace?.name, "2") // case-insensitive match
+    }
+
+    func testTitleMatchNeverStealsIdMatchedWindows() {
+        let ws1 = Workspace.get(byName: "1")
+        ws1.rootTilingContainer.apply { TestWindow.new(id: 2, parent: $0) }
+        let ws2 = Workspace.get(byName: "2")
+        ws2.rootTilingContainer.apply { TestWindow.new(id: 1, parent: $0) }
+        // Both windows have the same title. Window 2 will be reopened with a new id, window 1 keeps its id.
+        let snapshot = captureFrozenWorld(titles: [1: "Same", 2: "Same"])
+
+        Window.get(byId: 2)!.unbindFromParent()
+        TestWindow.new(id: 12, parent: ws1.rootTilingContainer)
+
+        assertEquals(restoreFrozenWorld(snapshot, focusedWorkspace: nil, liveTitles: [1: "Same", 12: "Same"]), true)
+
+        // Frozen window 2 (processed first) must not steal live window 1, whose id is reserved
+        // for frozen window 1.
+        assertEquals(Window.get(byId: 12)?.nodeWorkspace?.name, "1")
+        assertEquals(Window.get(byId: 1)?.nodeWorkspace?.name, "2")
+    }
+
     func testRestoreToleratesMissingWindow() {
         let ws1 = Workspace.get(byName: "1")
         ws1.rootTilingContainer.apply {

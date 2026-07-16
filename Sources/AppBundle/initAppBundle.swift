@@ -30,7 +30,7 @@ import Foundation
         )
         // Restore the persisted window->workspace layout (if any) before the first layout, so windows
         // return to where they were instead of collapsing onto one workspace.
-        let didRestoreLayout = restoreWindowLayoutOnStartup()
+        let didRestoreLayout = await restoreWindowLayoutOnStartup()
         try await runLightSession(.startup, .forceRun) {
             if !didRestoreLayout { smartLayoutAtStartup() }
             _ = await config.afterStartupCommand.run(.defaultEnv, .emptyStdin)

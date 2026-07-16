@@ -26,14 +26,14 @@ struct FrozenWorkspace: Sendable, Codable {
     let floatingWindows: [FrozenWindow]
     let macosUnconventionalWindows: [FrozenWindow]
 
-    @MainActor init(_ workspace: Workspace) {
+    @MainActor init(_ workspace: Workspace, titles: [UInt32: String] = [:]) {
         name = workspace.name
         monitor = FrozenMonitor(workspace.workspaceMonitor)
-        rootTilingNode = FrozenContainer(workspace.rootTilingContainer)
-        floatingWindows = workspace.floatingWindows.map(FrozenWindow.init)
+        rootTilingNode = FrozenContainer(workspace.rootTilingContainer, titles: titles)
+        floatingWindows = workspace.floatingWindows.map { FrozenWindow($0, titles: titles) }
         macosUnconventionalWindows =
-            workspace.macOsNativeHiddenAppsWindowsContainer.children.map { FrozenWindow($0 as! Window) } +
-            workspace.macOsNativeFullscreenWindowsContainer.children.map { FrozenWindow($0 as! Window) }
+            workspace.macOsNativeHiddenAppsWindowsContainer.children.map { FrozenWindow($0 as! Window, titles: titles) } +
+            workspace.macOsNativeFullscreenWindowsContainer.children.map { FrozenWindow($0 as! Window, titles: titles) }
     }
 }
 
