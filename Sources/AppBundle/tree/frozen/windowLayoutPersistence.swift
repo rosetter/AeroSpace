@@ -98,6 +98,97 @@ func restoreWindowLayoutOnStartup() async -> Bool {
     return restoreFrozenWorld(payload.world, focusedWorkspace: payload.focusedWorkspace, liveTitles: liveTitles)
 }
 
+// MARK: - User-invoked save-layout / load-layout
+
+/// Default file for `save-layout`/`load-layout` when --file is omitted. Distinct from
+/// `windowLayoutStateUrl`, which is the automatic restart-survival state.
+private var defaultUserLayoutUrl: URL {
+    let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support")
+    return base.appending(path: "AeroSpace/saved-layout.json")
+}
+
+/// The server process's cwd isn't the CLI client's cwd, so relative paths are resolved against $HOME.
+private func resolveLayoutFileUrl(_ rawPath: String?) -> URL {
+    guard let rawPath else { return defaultUserLayoutUrl }
+    let expanded = NSString(string: rawPath).expandingTildeInPath
+    return expanded.hasPrefix("/")
+        ? URL(filePath: expanded)
+        : FileManager.default.homeDirectoryForCurrentUser.appending(path: expanded)
+}
+
+extension FrozenContainer {
+    fileprivate var allWindowIds: [UInt32] {
+        children.flatMap { child -> [UInt32] in
+            switch child {
+                case .window(let w): [w.id]
+                case .container(let c): c.allWindowIds
+            }
+        }
+    }
+}
+
+extension FrozenWorkspace {
+    fileprivate var allWindowIds: Set<UInt32> {
+        (rootTilingNode.allWindowIds + floatingWindows.map(\.id) + macosUnconventionalWindows.map(\.id)).toSet()
+    }
+}
+
+/// Backs the `save-layout` command. Returns the written path on success.
+@MainActor func saveLayoutToFile(workspaceName: String?, path: String?) async -> Result<String, String> {
+    let titles = await gatherWindowTitles()
+    var world = captureFrozenWorld(titles: titles)
+    var focused: String? = focus.workspace.name
+    if let workspaceName {
+        guard let ws = world.workspaces.first(where: { $0.name == workspaceName }) else {
+            return .failure("Workspace '\(workspaceName)' not found")
+        }
+        world = FrozenWorld(workspaces: [ws], monitors: world.monitors, windowIds: ws.allWindowIds)
+        focused = nil
+    }
+    let payload = PersistedLayout(world: world, focusedWorkspace: focused)
+    let url = resolveLayoutFileUrl(path)
+    do {
+        let data = try JSONEncoder.aeroSpaceDefault.encode(payload)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+        return .success(url.path)
+    } catch {
+        return .failure("Failed to write layout to \(url.path): \(error.localizedDescription)")
+    }
+}
+
+/// Backs the `load-layout` command. Single-workspace loads skip the visible/focused-workspace
+/// epilogue so they don't yank focus around.
+@MainActor func loadLayoutFromFile(workspaceName: String?, path: String?) async -> Result<Void, String> {
+    let url = resolveLayoutFileUrl(path)
+    guard let data = try? Data(contentsOf: url) else {
+        return .failure("Can't read layout file \(url.path)")
+    }
+    guard let payload = try? JSONDecoder().decode(PersistedLayout.self, from: data) else {
+        return .failure("Can't parse layout file \(url.path)")
+    }
+    guard payload.isSupportedVersion else {
+        return .failure("Unsupported layout file version \(payload.version) (expected \(persistedLayoutVersion))")
+    }
+    var world = payload.world
+    let singleWorkspace = workspaceName != nil
+    if let workspaceName {
+        guard let ws = world.workspaces.first(where: { $0.name == workspaceName }) else {
+            return .failure("Workspace '\(workspaceName)' not found in \(url.path)")
+        }
+        world = FrozenWorld(workspaces: [ws], monitors: [], windowIds: ws.allWindowIds)
+    }
+    let liveTitles = await gatherWindowTitles()
+    restoreFrozenWorld(
+        world,
+        focusedWorkspace: singleWorkspace ? nil : payload.focusedWorkspace,
+        liveTitles: liveTitles,
+        applyMonitorsAndFocus: !singleWorkspace,
+    )
+    return .success(())
+}
+
 /// Resolves frozen windows to live windows. CGWindowID match wins. For frozen windows whose id no
 /// longer exists, fall back to bundle-id + title ladder (pfilipp/aerospace-layout-manager semantics):
 /// exact title -> substring -> case-insensitive exact -> case-insensitive substring ->
