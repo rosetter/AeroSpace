@@ -595,6 +595,21 @@ on-window-detected = [
 ]
 ----
 
+Callbacks can also set `no-focus = true` (fork extension): windows matched by such a rule don't
+grab the focus when they appear. For roughly a second after detection, AeroSpace refuses the
+window's native focus steal and pushes focus back to the window you were working in — so an app
+opening a window on another workspace no longer switches you to it. Rules whose conditions are
+decidable from the app alone (legacy `if` tables with `app-id` / `app-name-regex-substring`) arm
+the shield straight from the window-created event, before the window is even tiled:
+
+[source,toml]
+----
+[[on-window-detected]]
+if.app-id = 'com.apple.finder'
+no-focus = true
+run = 'move-node-to-workspace F'
+----
+
 A common use case is to match against app bundle ID in `on-window-detected` callback.
 There are several ways to know `app-bundle-id`:
 
