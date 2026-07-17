@@ -733,6 +733,57 @@ final class ConfigTest: XCTestCase {
         assertEquals(colemakResult.config.keyMapping, KeyMapping(preset: .colemak, rawKeyNotationToKeyCode: [:]))
         assertEquals(colemakResult.config.keyMapping.resolve()["f"], .e)
     }
+
+    func testParseMaxWindowWidthUniform() {
+        let result = parseConfig("max-window-width = 2560")
+        assertEquals(result.errors, [])
+        assertEquals(result.config.maxWindowWidth, .uniform(2560))
+    }
+
+    func testParseMaxWindowWidthPerColumnCount() {
+        let result = parseConfig(
+            """
+            [max-window-width]
+            1 = 3840
+            2 = 1920
+            """,
+        )
+        assertEquals(result.errors, [])
+        assertEquals(result.config.maxWindowWidth, .perColumnCount([1: 3840, 2: 1920]))
+    }
+
+    func testParseMaxWindowWidthDefault() {
+        let result = parseConfig("")
+        assertEquals(result.config.maxWindowWidth, nil)
+    }
+
+    func testParseMaxWindowWidthInvalidKey() {
+        let result = parseConfig(
+            """
+            [max-window-width]
+            foo = 3840
+            """,
+        )
+        assertEquals(result.strErrors, ["[ERROR] max-window-width.foo: Key 'foo' must be a valid integer (column count)"])
+    }
+
+    func testParseMaxWindowWidthInvalidValue() {
+        let result = parseConfig(
+            """
+            [max-window-width]
+            1 = "big"
+            """,
+        )
+        assertEquals(result.strErrors, ["[ERROR] max-window-width.1: Expected type is 'Int'. But actual type is 'String'"])
+    }
+
+    func testMaxWindowWidthResolve() {
+        assertEquals(MaxWindowWidth.uniform(2000).resolve(columnCount: 1), 2000)
+        assertEquals(MaxWindowWidth.uniform(2000).resolve(columnCount: 3), 2000)
+        assertEquals(MaxWindowWidth.perColumnCount([1: 1800, 2: 1200]).resolve(columnCount: 1), 1800)
+        assertEquals(MaxWindowWidth.perColumnCount([1: 1800, 2: 1200]).resolve(columnCount: 2), 1200)
+        assertEquals(MaxWindowWidth.perColumnCount([1: 1800, 2: 1200]).resolve(columnCount: 3), nil)
+    }
 }
 
 extension ParseConfigResult {
