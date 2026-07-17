@@ -350,6 +350,24 @@ While in a `v_accordion`, you can navigate the windows using the `focus (up|down
 
 Accordion padding is configurable via `accordion-padding` option.
 
+[#max-window-width]
+=== Maximum window width (fork extension)
+
+`max-window-width` caps the width of horizontally tiled windows; capped windows are centered as a
+group, so the leftover space goes to the outer edges. Accordion and vertical root layouts count as
+a single column. It can be a single number, or a table keyed by the number of top-level columns on
+the workspace:
+
+[source,toml]
+----
+max-window-width = 1536
+
+# or per column count (unlisted counts are uncapped):
+[max-window-width]
+1 = 1536
+2 = 1200
+----
+
 [#normalization]
 === Normalization
 
