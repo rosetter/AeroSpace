@@ -82,6 +82,7 @@ final class MacWindow: Window {
         }
         if !skipClosedWindowsCache { cacheClosedWindowIfNeeded() }
         lastWindowDestroyedDate = .now
+        lastWindowDestroyedPid = app.pid
         let parent = unbindFromParent().parent
         let deadWindowWorkspace = parent.nodeWorkspace
         let focus = focus
