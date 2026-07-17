@@ -21,6 +21,16 @@ func normalizeLayoutReason() async throws {
     demotedTabSlots = [:]
 }
 
+extension BindingData {
+    /// A saved slot can go stale before it's consumed: the tree can be rebuilt in the meantime
+    /// (e.g. restore/load-layout replaces every tiling container), detaching the container the
+    /// slot points to, or shrinking its child list. Binding into a detached container silently
+    /// loses the window, and inserting past the end of the child list crashes.
+    @MainActor fileprivate var isStillValid: Bool {
+        parent.nodeWorkspace != nil && (index == INDEX_BIND_LAST || index <= parent.children.count)
+    }
+}
+
 @MainActor
 private func validateStillPopups() async throws {
     for node in macosPopupWindowsContainer.children {
@@ -33,12 +43,12 @@ private func validateStillPopups() async throws {
         let windowLevel = getWindowLevel(for: popup.windowId)
         if try await popup.isWindowHeuristic(windowLevel, .cancellable) {
             let suspendedSlot = suspendedWindowSlots.removeValue(forKey: popup.windowId)
-            if let slot = suspendedSlot, slot.parent.kind != .macosPopupWindowsContainer {
+            if let slot = suspendedSlot, slot.parent.kind != .macosPopupWindowsContainer, slot.isStillValid {
                 // Restore window to its original tiling position
                 // after returning from an inactive macOS Space.
                 popup.unbindFromParent()
                 popup.bind(to: slot.parent, adaptiveWeight: slot.adaptiveWeight, index: slot.index)
-            } else if let slot = demotedTabSlots.removeValue(forKey: popup.macApp.pid) {
+            } else if let slot = demotedTabSlots.removeValue(forKey: popup.macApp.pid), slot.isStillValid {
                 popup.unbindFromParent()
                 popup.bind(to: slot.parent, adaptiveWeight: slot.adaptiveWeight, index: slot.index)
             } else {
