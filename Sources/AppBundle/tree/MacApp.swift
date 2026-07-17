@@ -158,15 +158,20 @@ final class MacApp: AbstractApp {
         }
     }
 
+    // The caller blocks on the semaphore/future in the *ForTermination functions, so EVERY path
+    // through the scheduled closure must signal/complete — including "window not in the AX map"
+    // (windows suspended to the popup container drop out of the map while they live on an
+    // inactive macOS Space) and thrown errors. A missed signal deadlocks the quit sequence.
     func setAxFrameForTermination(_ windowId: UInt32, _ topLeft: CGPoint?, _ size: CGSize?) {
         setFrameJobs.removeValue(forKey: windowId)?.cancel()
         let semaphore = DispatchSemaphore(value: 0)
-        let job = withWindowAsync(windowId, .nonCancellable) { [axApp] window, job in
+        let job = thread?.runInLoopAsync(job: RunLoopJob(.nonCancellable)) { [axApp, windows] job in
+            defer { semaphore.signal() }
+            guard let window = windows.threadGuarded[windowId] else { return }
             try? disableAnimations(app: axApp.threadGuarded, job) {
-                try setFrame(window, topLeft, size, job)
+                try setFrame(window.ax, topLeft, size, job)
             }
-            semaphore.signal()
-        }
+        } ?? .cancelled
         switch job.isCancelled {
             case true: return
             case false: semaphore.wait()
@@ -187,9 +192,13 @@ final class MacApp: AbstractApp {
 
     func getAxRectForTermination(_ windowId: UInt32) -> Rect? {
         let future = CompletableFuture<Rect?>()
-        let job = withWindowAsync(windowId, .nonCancellable) { window, job in
-            future.complete(try AppBundle.getAxRect(window: window, job: job))
-        }
+        let job = thread?.runInLoopAsync(job: RunLoopJob(.nonCancellable)) { [windows] job in
+            guard let window = windows.threadGuarded[windowId] else {
+                future.complete(nil)
+                return
+            }
+            future.complete((try? AppBundle.getAxRect(window: window.ax, job: job)) ?? nil)
+        } ?? .cancelled
         return switch job.isCancelled {
             case true: nil
             case false: future.blockingGet()
