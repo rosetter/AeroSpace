@@ -123,12 +123,28 @@ func refreshModel_nonCancellable() async {
 
 @MainActor
 private func refresh() async throws {
+    // Refresh the on-screen window snapshot before processing
+    // windows. This is used to detect background tabs in native
+    // macOS tab groups which should not be tiled.
+    refreshOnScreenWindowCache()
+
     // Garbage collect terminated apps and windows before working with all windows
     let mapping = try await MacApp.refreshAllAndGetAliveWindowIds(frontmostAppBundleId: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
     let aliveWindowIds = mapping.values.flatMap(id).toSet()
+    setAxAliveWindowIds(aliveWindowIds)
 
     for window in MacWindow.allWindows {
         if !aliveWindowIds.contains(window.windowId) {
+            // Window exists in the system but AX can't see it.
+            // This happens for windows on inactive macOS Spaces.
+            // Suspend: save tiling position and move to popup
+            // container so it doesn't disrupt visible layout.
+            if isWindowAliveInSystem(window.windowId) {
+                let bindingData = window.unbindFromParent()
+                suspendedWindowSlots[window.windowId] = bindingData
+                window.bind(to: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+                continue
+            }
             window.garbageCollect(skipClosedWindowsCache: false)
         }
     }
