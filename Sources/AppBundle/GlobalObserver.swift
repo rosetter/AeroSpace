@@ -18,6 +18,7 @@ enum GlobalObserver {
                 // before the refresh session's slow getNativeFocusedWindow round-trip.
                 if let activatedPid {
                     fastBounceNoFocusSuppression(windowId: nil, pid: activatedPid)
+                    fastBounceAfterWindowDestroy(activatedPid: activatedPid)
                 }
                 scheduleCancellableCompleteRefreshSession(.globalObserver(notifName), optimisticallyPreLayoutWorkspaces: true)
             } else {

@@ -13,6 +13,26 @@ final class NoFocusSuppressionTest: XCTestCase {
         WindowDetectedCallback(matcher: .command(.empty), noFocus: true, rawRun: .empty)
     }
 
+    func testSameAppCrossWorkspaceSwitchSuppressedLongerAfterWindowDestroy() {
+        let workspace = Workspace.get(byName: name)
+        let focused = TestWindow.new(id: 1, parent: workspace.rootTilingContainer)
+        assertEquals(focused.focusWindow(), true)
+        updateFocusCache(focused)
+        let otherWsWindow = TestWindow.new(id: 2, parent: Workspace.get(byName: "other").rootTilingContainer)
+
+        // The destroyed window belonged to the same app as the window macOS auto-activates.
+        lastWindowDestroyedDate = .now
+        lastWindowDestroyedPid = otherWsWindow.app.pid
+
+        // Past the short cross-app TTL but within the same-app TTL: still suppressed...
+        TestApp.shared.focusedWindow = otherWsWindow
+        updateFocusCache(otherWsWindow, now: Date().addingTimeInterval(1))
+        assertEquals(focus.workspace.name, name) // Visible workspace didn't flip
+        assertEquals(focus.windowOrNil?.windowId, 1) // Model focus not adopted
+        // ...and native focus is pushed back to the window the user stayed on.
+        assertEquals((TestApp.shared.focusedWindow as? TestWindow)?.windowId, 1)
+    }
+
     func testCrossWorkspaceSwitchSuppressedRightAfterWindowDestroy() {
         let workspace = Workspace.get(byName: name)
         let focused = TestWindow.new(id: 1, parent: workspace.rootTilingContainer)

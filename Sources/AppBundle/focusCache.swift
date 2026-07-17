@@ -5,6 +5,15 @@ import Foundation
 /// Stamped every time a window is garbage collected. Used to refuse macOS's automatic
 /// cross-workspace focus jumps right after a window destruction (see updateFocusCache).
 @MainActor var lastWindowDestroyedDate: Date = .distantPast
+@MainActor var lastWindowDestroyedPid: pid_t? = nil
+
+/// Any app's cross-workspace focus grab is refused briefly after a window destruction.
+let crossAppDestroyFocusSuppressionTtl: TimeInterval = 0.5
+/// The destroyed window's own app gets a longer refusal window: macOS's auto-activation of a
+/// same-app window on another workspace can reach us late — the refresh session first does a
+/// getNativeFocusedWindow AX round-trip to the activated app, which can take hundreds of ms
+/// against a slow app (e.g. Chrome) — easily blowing past the short TTL.
+let sameAppDestroyFocusSuppressionTtl: TimeInterval = 2.0
 
 /// The data should flow (from nativeFocused to focused) and
 ///                      (from nativeFocused to lastKnownNativeFocusedWindowId)
@@ -43,12 +52,18 @@ import Foundation
         }
         // macOS auto-activates same-app windows on other workspaces when the last window
         // of that app is closed on the current workspace. Don't follow it.
-        if let nativeFocusedWs = nativeFocused?.toLiveFocusOrNil()?.workspace,
+        if let nativeFocused,
+           let nativeFocusedWs = nativeFocused.toLiveFocusOrNil()?.workspace,
            nativeFocusedWs != focus.workspace,
-           lastWindowDestroyedDate.distance(to: now) < 0.5
+           isDestroyFocusSuppressionActive(pid: nativeFocused.app.pid, now: now)
         {
-            lastKnownNativeFocusedWindowId = nativeFocused?.windowId
-            (nativeFocused?.app as? MacApp)?.lastNativeFocusedWindowId = nativeFocused?.windowId
+            lastKnownNativeFocusedWindowId = nativeFocused.windowId
+            (nativeFocused.app as? MacApp)?.lastNativeFocusedWindowId = nativeFocused.windowId
+            // Reassert native focus for the window the user stayed on — otherwise the keyboard
+            // keeps talking to the (hidden) window on the other workspace.
+            if let bounceTarget = focus.windowOrNil, bounceTarget.windowId != nativeFocused.windowId {
+                bounceTarget.nativeFocus()
+            }
             return
         }
         _ = nativeFocused?.focusWindow()
@@ -57,6 +72,25 @@ import Foundation
     // Safe cast (was macAppUnsafe) so unit tests can drive updateFocusCache with TestWindow.
     // In production, real windows always belong to a MacApp.
     (nativeFocused?.app as? MacApp)?.lastNativeFocusedWindowId = nativeFocused?.windowId
+}
+
+@MainActor private func isDestroyFocusSuppressionActive(pid: pid_t, now: Date) -> Bool {
+    let sinceDestroy = lastWindowDestroyedDate.distance(to: now)
+    return sinceDestroy < crossAppDestroyFocusSuppressionTtl ||
+        pid == lastWindowDestroyedPid && sinceDestroy < sameAppDestroyFocusSuppressionTtl
+}
+
+/// Fast-path counterpart of the window-destroy suppression above, called straight from the
+/// NSWorkspace didActivateApplication notification. When the destroyed window's own app grabs
+/// native focus (macOS's auto-activation), push native focus back to the window the user is on
+/// without waiting for the (slow) refresh session.
+@MainActor func fastBounceAfterWindowDestroy(activatedPid: pid_t, now: Date = Date()) {
+    guard activatedPid == lastWindowDestroyedPid,
+          lastWindowDestroyedDate.distance(to: now) < sameAppDestroyFocusSuppressionTtl,
+          let bounceTarget = focus.windowOrNil,
+          bounceTarget.app.pid != activatedPid
+    else { return }
+    bounceTarget.nativeFocus()
 }
 
 // MARK: - 'no-focus' suppression ([[on-window-detected]] rules with no-focus = true)
@@ -172,4 +206,5 @@ extension LegacyWindowDetectedCallbackMatcher {
     lastKnownNativeFocusedWindowId = nil
     noFocusSuppression = [:]
     lastWindowDestroyedDate = .distantPast
+    lastWindowDestroyedPid = nil
 }
