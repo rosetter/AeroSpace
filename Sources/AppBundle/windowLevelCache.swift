@@ -10,11 +10,6 @@ private var cache: [UInt32: MacOsWindowLevel] = [:]
 @MainActor
 private var onScreenWindowIds: Set<UInt32> = []
 
-/// Set of all window IDs known to the system, across all Spaces.
-/// Populated from CGWindowList WITHOUT optionOnScreenOnly.
-@MainActor
-private var allSystemWindowIds: Set<UInt32> = []
-
 /// Window IDs that AX reports as alive during the current refresh.
 /// AX returns background tabs but NOT windows on inactive Spaces.
 @MainActor
@@ -35,12 +30,22 @@ func isWindowOnScreen(_ windowId: UInt32) -> Bool {
     return onScreenWindowIds.contains(windowId)
 }
 
-/// Returns true if the window exists anywhere in the system
-/// (any Space, any state). Uses CGWindowList without
-/// optionOnScreenOnly.
+/// Returns true if the window exists anywhere in the system (any Space, any state).
+/// Deliberately queries CGWindowList for this one window instead of using a snapshot: the
+/// "suspended on an inactive Space vs closed" decision is made in the GC loop hundreds of ms
+/// after the refresh-start snapshot (the AX round-trips in between are slow). A stale snapshot
+/// classifies just-closed windows as alive, so they'd be suspended to the popup container
+/// instead of garbage collected — skipping the whole on-close focus logic (dead-window focus,
+/// destroy-jump suppression) and leaking permanently-suspended windows.
 @MainActor
 func isWindowAliveInSystem(_ windowId: UInt32) -> Bool {
-    return allSystemWindowIds.contains(windowId)
+    guard let cfArray = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowId) as? [CFDictionary] else { return false }
+    for elem in cfArray {
+        let dict = elem as NSDictionary
+        guard let _windowId = dict[kCGWindowNumber] else { continue }
+        if ((_windowId as! CFNumber) as NSNumber).uint32Value == windowId { return true }
+    }
+    return false
 }
 
 /// Store the AX-alive window IDs for the current refresh cycle.
@@ -85,19 +90,6 @@ private func refreshCGWindowListCache() {
     }
     cache = levelResult
     onScreenWindowIds = onScreenResult
-
-    // All-windows query (includes windows on inactive Spaces).
-    var allResult: Set<UInt32> = []
-    let allOptions = CGWindowListOption(arrayLiteral: .excludeDesktopElements)
-    if let cfArray = CGWindowListCopyWindowInfo(allOptions, CGWindowID(0)) as? [CFDictionary] {
-        for elem in cfArray {
-            let dict = elem as NSDictionary
-            guard let _windowId = dict[kCGWindowNumber] else { continue }
-            let windowId = ((_windowId as! CFNumber) as NSNumber).uint32Value
-            allResult.insert(windowId)
-        }
-    }
-    allSystemWindowIds = allResult
 }
 
 enum MacOsWindowLevel: Sendable, Equatable {
